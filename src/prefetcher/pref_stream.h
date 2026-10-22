@@ -81,6 +81,14 @@ typedef struct Pref_Stream_struct {
   uns num_tosend_vals[10];
 
   HWP_Type type;
+  // Lab 3 Q4: state for the new throttle (pref_stream_throttle_fb, STREAM_THR_NEW)
+  Flag thr_init;         // state below has been initialized
+  uns thr_level;         // current aggressiveness level (index into *_vals)
+  uns thr_base;          // starting level; the level the static config uses
+  int thr_vote;          // last vote: +1 up, -1 down, 0 hold
+  uns thr_streak;        // consecutive intervals with the same non-zero vote
+  Counter thr_snap[4];   // last seen useful/unused/late/sent, to detect a new interval
+  Counter thr_intervals; // number of decisions made (for debugging)
 
 } Pref_Stream;
 

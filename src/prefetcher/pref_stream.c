@@ -593,7 +593,98 @@ void pref_stream_per_core_done(uns proc_id) {
   }
 }
 
+/* Lab 3 Q4: new feedback throttle.
+
+   Problems with the existing algorithm (pref_get_degfb) on an L1D stream
+   prefetcher:
+     1. Every "increase" path requires prefetches to be late, so an accurate
+        stream that is a little late (gcc) is ramped to distance 64 and
+        pollutes the 48KB L1D.
+     2. Raising the timeliness threshold to stop that removes every increase
+        path, so one bad interval lowers the level and nothing raises it again
+        (xalancbmk): a one-way ratchet.
+     3. It moves a full level on a single noisy interval.
+
+   New policy, same inputs (accuracy = useful/(useful+unused), late ratio =
+   late/useful, both from the decayed per-interval counters):
+     - vote DOWN when accuracy < STREAM_THR_ACC_LOW (prefetches mostly waste)
+     - vote UP   when below the starting level and accuracy has recovered to
+                 >= STREAM_THR_ACC_RECOVER (undoes the ratchet)
+     - vote UP   above the starting level only when accuracy is very high AND
+                 most useful prefetches are late (more distance would help),
+                 capped at STREAM_THR_MAX_ABOVE_BASE levels above start
+     - otherwise HOLD.
+   A level change needs STREAM_THR_HYST consecutive identical votes, so one
+   noisy interval cannot move it. Intervals without enough resolved prefetches
+   are ignored instead of being treated as accuracy 1.0 / late ratio 1.0. */
+static void pref_stream_throttle_fb_new(Pref_Stream* ps, uns8 proc_id) {
+  HWP_Info* info = ps->hwp_info;
+  uns8 id = info->id;
+
+  if (!ps->thr_init) {
+    ps->thr_init = TRUE;
+    ps->thr_base = info->dyn_degree_core[proc_id];  // 2: distance 16, 2 per trigger
+    ps->thr_level = ps->thr_base;
+    ps->thr_vote = 0;
+    ps->thr_streak = 0;
+    ps->thr_intervals = 0;
+    memset(ps->thr_snap, 0, sizeof(ps->thr_snap));
+  }
+
+  /* pref_common updates these decayed counters once per PREF_UPDATE_INTERVAL;
+     a change means a new interval has been measured. */
+  Counter now[4] = {info->useful_core[proc_id], info->unused_core[proc_id], info->late_core[proc_id],
+                    info->sent_core[proc_id]};
+  if (memcmp(now, ps->thr_snap, sizeof(now)) != 0) {
+    memcpy(ps->thr_snap, now, sizeof(now));
+    ps->thr_intervals++;
+
+    Counter useful = info->useful_core[proc_id];
+    Counter unused = info->unused_core[proc_id];
+    int vote = 0;
+
+    if (useful + unused >= STREAM_THR_MIN_RESOLVED) {
+      float acc = pref_get_accuracy(proc_id, id);
+      float late = useful > 100 ? pref_get_timeliness(proc_id, id) : 0.0;  // late / useful
+      uns max_level = MIN2(PREF_MAX_DEGFB, ps->thr_base + STREAM_THR_MAX_ABOVE_BASE);
+
+      if (acc < STREAM_THR_ACC_LOW)
+        vote = ps->thr_level > 0 ? -1 : 0;
+      else if (ps->thr_level < ps->thr_base && acc >= STREAM_THR_ACC_RECOVER)
+        vote = +1;
+      else if (ps->thr_level < max_level && acc >= STREAM_THR_ACC_UP && late >= STREAM_THR_LATE_UP)
+        vote = +1;
+    }
+
+    if (vote != 0 && vote == ps->thr_vote)
+      ps->thr_streak++;
+    else
+      ps->thr_streak = vote != 0 ? 1 : 0;
+    ps->thr_vote = vote;
+
+    if (vote != 0 && ps->thr_streak >= STREAM_THR_HYST) {
+      if (vote > 0) {
+        ps->thr_level++;
+        STAT_EVENT(proc_id, PREF_ACC1_LT_LP);  // reuse existing counters: level up
+      } else {
+        ps->thr_level--;
+        STAT_EVENT(proc_id, PREF_ACC4_HT_LP);  // level down
+      }
+      ps->thr_streak = 0;
+      ps->thr_vote = 0;
+    }
+    info->dyn_degree_core[proc_id] = ps->thr_level;
+  }
+
+  ps->distance = ps->pref_degree_vals[ps->thr_level];
+  ps->num_tosend = ps->num_tosend_vals[ps->thr_level];
+}
+
 void pref_stream_throttle_fb(Pref_Stream* pref_stream, uns8 proc_id) {
+  if (STREAM_THR_NEW) {
+    pref_stream_throttle_fb_new(pref_stream, proc_id);
+    return;
+  }
   if (PREF_DHAL) {  // on pref_dhal, we update the dyn_degree based on sent pref
     pref_stream->distance = pref_stream->hwp_info->dyn_degree_core[proc_id];
   } else {

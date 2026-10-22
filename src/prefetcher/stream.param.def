@@ -104,3 +104,12 @@ DEF_PARAM(l2hit_l2access_req_q_size         , L2HIT_L2ACCESS_REQ_Q_SIZE      , u
 DEF_PARAM(pref_stream_accperstream          , PREF_STREAM_ACCPERSTREAM       , Flag    , Flag     ,FALSE     ,      )
 
 DEF_PARAM(pref_acc_distance_10              , PREF_ACC_DISTANCE_10           , uns    , uns       , 128     ,     ) 
+
+DEF_PARAM(stream_thr_new                    , STREAM_THR_NEW                 , Flag   , Flag      ,FALSE     ,      ) // use the new throttle algorithm
+DEF_PARAM(stream_thr_acc_low                , STREAM_THR_ACC_LOW             , float  , float     ,0.20      ,      ) // below: prefetches are mostly waste -> vote down
+DEF_PARAM(stream_thr_acc_recover            , STREAM_THR_ACC_RECOVER         , float  , float     ,0.35      ,      ) // below base level and above this: vote back up
+DEF_PARAM(stream_thr_acc_up                 , STREAM_THR_ACC_UP              , float  , float     ,0.85      ,      ) // above base: need this accuracy ...
+DEF_PARAM(stream_thr_late_up                , STREAM_THR_LATE_UP             , float  , float     ,0.75      ,      ) // ... and this late/useful ratio to vote up
+DEF_PARAM(stream_thr_hyst                   , STREAM_THR_HYST                , uns    , uns       ,2         ,      ) // consecutive identical votes needed to move
+DEF_PARAM(stream_thr_max_above_base         , STREAM_THR_MAX_ABOVE_BASE      , uns    , uns       ,1         ,      ) // cap on levels above the starting level
+DEF_PARAM(stream_thr_min_resolved           , STREAM_THR_MIN_RESOLVED        , uns    , uns       ,64        ,      ) // min (useful+unused) before trusting accuracy
