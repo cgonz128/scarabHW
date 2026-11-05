@@ -29,6 +29,7 @@
  ***************************************************************************************/
 
 #include "dcache_stage.h"
+#include "prefetcher/pc_miss_log.h"
 
 #include "globals/assert.h"
 #include "globals/global_defs.h"
@@ -685,6 +686,9 @@ static inline void dcache_cacheline_miss(Op* op, Addr line_addr) {
         break;
       }
 
+      if (!op->off_path) {
+        pc_miss_log_dcache(op);  // Lab4 Part A
+      }
       if (PREF_UPDATE_ON_WRONGPATH || !op->off_path) {
         pref_dl0_miss(line_addr, op->inst->addr);
       }

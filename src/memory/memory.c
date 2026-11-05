@@ -53,6 +53,7 @@
 #include "prefetcher/fdip.h"
 #include "prefetcher/l2l1pref.h"
 #include "prefetcher/pref_common.h"
+#include "prefetcher/pc_miss_log.h"
 #include "prefetcher/stream_pref.h"
 
 #include "addr_trans.h"
@@ -1678,6 +1679,8 @@ static void mem_complete_mlc_access(Mem_Req* req) {
       if (!PREF_ORACLE_TRAIN_ON &&
           ((req->type == MRT_DFETCH) || (req->type == MRT_DSTORE) || (PREF_I_TOGETHER && req->type == MRT_IFETCH) ||
            (PREF_TRAIN_ON_PREF_MISSES && req->type == MRT_DPRF))) {
+        if (req->type == MRT_DFETCH && !req->off_path)
+          pc_miss_log_mlc(req->loadPC, req->addr);  // Lab4 Part A
         // Train the Data prefetcher
         pref_umlc_miss(req->proc_id, req->addr, req->loadPC, req->global_hist);
       }
